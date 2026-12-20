@@ -23,6 +23,24 @@ const {
 } = require('./db.js')
 
 
+function buildLessonData(userId, date, number, period, rawHash) {
+    return {
+        userId,
+        date,
+        number,
+        disciplineFullName: period.disciplineFullName,
+        disciplineShortName: period.disciplineShortName,
+        typeStr: period.typeStr,
+        type: period.type,
+        classroom: period.classroom,
+        timeStart: period.timeStart,
+        timeEnd: period.timeEnd,
+        teachersName: period.teachersName,
+        teachersNameFull: period.teachersNameFull,
+        rawHash
+    };
+}
+
 async function syncSchedule() {
     const { accountId } = await getUserCredentials();
     const userId = Number(accountId);
@@ -49,29 +67,12 @@ async function syncSchedule() {
                 const currentHash = `${period.disciplineShortName}|${period.classroom}|${period.timeStart}|${period.timeEnd}|${period.teachersName}`;
                 const existing = existingMap.get(key);
 
-                // console.log(period)
-                // process.exit();
-
-                const lessonData = {
-                    userId: userId,
-                    date: day.date,
-                    number: lesson.number,
-                    disciplineFullName: period.disciplineFullName,
-                    disciplineShortName: period.disciplineShortName,
-                    typeStr: period.typeStr,
-                    type: period.type,
-                    classroom: period.classroom,
-                    timeStart: period.timeStart,
-                    timeEnd: period.timeEnd,
-                    teachersName: period.teachersName,
-                    teachersNameFull: period.teachersNameFull,
-                    rawHash: currentHash
-                };
-
                 if (!existing) {
                     // ----------------------------------------------------
                     // 1. ДОДАНО НОВУ ПАРУ
                     // ----------------------------------------------------
+
+                    const lessonData = buildLessonData(userId, day.date, lesson.number, period, currentHash);
 
                     console.log(`[+] Додано нову пару: ${day.date} - ${period.disciplineShortName}`);
                     changes.push(`[+] <b>Додано:</b> ${day.date} [${lesson.number}]\n<b>Предмет:</b> ${period.disciplineShortName} (${period.typeStr})\n<b>Аудиторія:</b> ${period.classroom || '—'}\n<b>Викладач:</b> ${period.teachersName || '—'}`);
@@ -86,6 +87,8 @@ async function syncSchedule() {
                     // ----------------------------------------------------
                     // 2. ОНОВЛЕННЯ ІСНУЮЧОЇ ПАРИ
                     // ----------------------------------------------------
+
+                    const lessonData = buildLessonData(userId, day.date, lesson.number, period, currentHash);
 
                     const wasText = `${existing.disciplineShortName} (${existing.typeStr || '—'}) | ${existing.classroom || '—'} | ${existing.teachersName || '—'}`;
                     const isText = `${period.disciplineShortName} (${period.typeStr || '—'}) | ${period.classroom || '—'} | ${period.teachersName || '—'}`;
@@ -135,6 +138,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 (async () => {
     while (true) {
+        const cycleStart = Date.now();
+
         console.log(`[${new Date().toLocaleTimeString()}] Запуск перевірки розкладу...`);
         
         try {
@@ -144,6 +149,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         }
 
         console.log(`[${new Date().toLocaleTimeString()}] Перевірка завершена. Очікування наступної перевірки...`);
-        await sleep(config.intervalMs);
+
+        // Цикл починається кожні intervalMs від старту попереднього, а не «інтервал + час роботи».
+        await sleep(Math.max(0, config.intervalMs - (Date.now() - cycleStart)));
     }
 })();
