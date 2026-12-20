@@ -1,12 +1,12 @@
-async function sendTelegramNotification(text) {
-    if (process.env.TELEGRAM_NOTIFY !== 'true') return;
+const config = require('./config');
 
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    const chatId = process.env.TELEGRAM_CHAT_ID;
-    const threadId = process.env.TELEGRAM_THREAD_ID;
+async function sendTelegramNotification(text) {
+    if (!config.telegram.enabled) return;
+
+    const { botToken: token, chatId, threadId } = config.telegram;
 
     if (!token || !chatId) {
-        console.error('[Telegram Error] Відсутній TELEGRAM_BOT_TOKEN або TELEGRAM_CHAT у .env');
+        console.error('[Telegram Error] Відсутній TELEGRAM_BOT_TOKEN або TELEGRAM_CHAT_ID у .env');
         return;
     }
 
@@ -17,7 +17,7 @@ async function sendTelegramNotification(text) {
             chat_id: chatId,
             text: chunk,
             parse_mode: 'HTML',
-            ...(threadId && { message_thread_id: Number(threadId) })
+            ...(threadId && { message_thread_id: threadId })
         };
 
         try {

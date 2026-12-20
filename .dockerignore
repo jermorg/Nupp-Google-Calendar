@@ -1,10 +1,22 @@
 node_modules
-.env.exemple
+coverage
+*.log
+
+.git
+.github
+
+Dockerfile
+.dockerignore
+docker-compose*.yml
+*.md
+.vscode
+.idea
+
 .env
+.env.*
+!.env.example
 
 data/*
-data/data.db
+!data/.gitkeep
 data.db
-
-data/service-account.json
 service-account.json

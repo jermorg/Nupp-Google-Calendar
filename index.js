@@ -1,4 +1,5 @@
-require('dotenv').config();
+const config = require('./config');
+const { getDates } = require('./dates.js');
 const {
     getUserSchedule,
     getUserCredentials
@@ -22,20 +23,18 @@ const {
 } = require('./db.js')
 
 
-const INTERVAL_ENV = parseInt(process.env.INTERVAL || '60', 10);
-const INTERVAL = INTERVAL_ENV * 60 * 1000;
-
 async function syncSchedule() {
     const { accountId } = await getUserCredentials();
     const userId = Number(accountId);
     const rawSchedule = await getUserSchedule();
+    const { dateStart, dateEnd } = getDates();
     
     const existingRows = await getLessonsByUserId(userId);
     const existingMap = new Map(existingRows.map(r => [`${r.date}_${r.lesson_number}_${r.disciplineShortName}_${r.typeStr}`, r]));
 
     const processedKeys = new Set();
 
-    const blockHidden = process.env.BLOCK_HIDDEN_LESSONS === 'true';
+    const blockHidden = config.blockHiddenLessons;
     const changes = [];
 
     for (const day of rawSchedule) {
@@ -112,7 +111,7 @@ async function syncSchedule() {
     for (const [key, oldLesson] of existingMap.entries()) {
         if (!processedKeys.has(key)) {
 
-            if (oldLesson.date < process.env.DATE_START || oldLesson.date > process.env.DATE_END) continue;
+            if (oldLesson.date < dateStart || oldLesson.date > dateEnd) continue;
 
             console.log(`[-] Видалено пару: ${oldLesson.date} (Пара №${oldLesson.lesson_number} - ${oldLesson.disciplineShortName})`);
             changes.push(`[-] <b>Видалено:</b> ${oldLesson.date} [${oldLesson.lesson_number}]\n<b>Предмет:</b> ${oldLesson.disciplineShortName} (${oldLesson.typeStr})`);
@@ -145,6 +144,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         }
 
         console.log(`[${new Date().toLocaleTimeString()}] Перевірка завершена. Очікування наступної перевірки...`);
-        await sleep(INTERVAL);
+        await sleep(config.intervalMs);
     }
 })();

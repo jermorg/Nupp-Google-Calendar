@@ -1,16 +1,17 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 ENV NODE_ENV=production
+ENV TZ=Europe/Kyiv
 
 WORKDIR /app
 
-RUN mkdir -p /app/data && chown -R node:node /app
-
 COPY package*.json ./
 
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev && npm cache clean --force
 
-COPY . .
+COPY --chown=node:node . .
+
+RUN mkdir -p /app/data && chown node:node /app/data
 
 USER node
 

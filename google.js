@@ -1,29 +1,12 @@
-const { google } = require('googleapis');
-const fs = require('fs');
-const path = require('path');
+const { calendar: calendarApi } = require('@googleapis/calendar');
+const { JWT } = require('google-auth-library');
+const config = require('./config');
 
-const DATA_DIR = path.join(__dirname, 'data');
-if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-const KEY_FILE = process.env.KEY_FILE || path.join(DATA_DIR, 'service-account.json');
-
-if (!fs.existsSync(KEY_FILE)) {
-    console.error(`\n[CRITICAL ERROR] Файл ключів не знайдено: ${path.resolve(KEY_FILE)}`);
-    console.error('Переконайтеся, що файл service-account.json існує в корінні проєкту або перевірте KEY_FILE у .env.\n');
-    process.exit(1);
-}
-
-if (!process.env.CALENDAR_ID) {
-    console.error('\n[CRITICAL ERROR] Не вказано CALENDAR_ID у змінних оточення (.env).\n');
-    process.exit(1);
-}
-
-const auth = new google.auth.GoogleAuth({
-    keyFile: KEY_FILE,
+const auth = new JWT({
+    keyFile: config.keyFile,
     scopes: ['https://www.googleapis.com/auth/calendar'],
 });
-const calendar = google.calendar({ version: 'v3', auth });
+const calendar = calendarApi({ version: 'v3', auth });
 
 async function createGoogleCalendarEvent(lessonData) {
     const googleEventResource = {
@@ -31,11 +14,11 @@ async function createGoogleCalendarEvent(lessonData) {
         description: `${lessonData.disciplineFullName}\n${lessonData.teachersNameFull}`,
         location: lessonData.classroom,
         colorId: getColorForCalendar(lessonData.typeStr),
-        start: { dateTime: `${lessonData.date}T${lessonData.timeStart}:00`, timeZone: 'Europe/Kyiv' },
-        end: { dateTime: `${lessonData.date}T${lessonData.timeEnd}:00`, timeZone: 'Europe/Kyiv' }
+        start: { dateTime: `${lessonData.date}T${lessonData.timeStart}:00`, timeZone: config.timezone },
+        end: { dateTime: `${lessonData.date}T${lessonData.timeEnd}:00`, timeZone: config.timezone }
     };
     const response = await calendar.events.insert({
-        calendarId: process.env.CALENDAR_ID,
+        calendarId: config.calendarId,
         requestBody: googleEventResource
     });
 
@@ -50,12 +33,12 @@ async function updateGoogleCalendarEvent(eventId, lessonData) {
         description: `${lessonData.disciplineFullName}\n${lessonData.teachersNameFull}`,
         location: lessonData.classroom,
         colorId: getColorForCalendar(lessonData.typeStr),
-        start: { dateTime: `${lessonData.date}T${lessonData.timeStart}:00`, timeZone: 'Europe/Kyiv' },
-        end: { dateTime: `${lessonData.date}T${lessonData.timeEnd}:00`, timeZone: 'Europe/Kyiv' }
+        start: { dateTime: `${lessonData.date}T${lessonData.timeStart}:00`, timeZone: config.timezone },
+        end: { dateTime: `${lessonData.date}T${lessonData.timeEnd}:00`, timeZone: config.timezone }
     };
 
     const response = await calendar.events.update({
-        calendarId: process.env.CALENDAR_ID,
+        calendarId: config.calendarId,
         eventId: eventId,
         requestBody: googleEventResource
     });
@@ -68,7 +51,7 @@ async function updateGoogleCalendarEvent(eventId, lessonData) {
 async function deleteGoogleCalendarEvent(eventId) {
     try {
         await calendar.events.delete({
-            calendarId: process.env.CALENDAR_ID,
+            calendarId: config.calendarId,
             eventId: eventId
         });
         await sleep(1000);

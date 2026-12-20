@@ -1,35 +1,42 @@
+const config = require('./config');
+const { getDates } = require('./dates.js');
 const { setCached, getCached } = require('./db.js');
 
+const PORTAL_HEADERS = {
+    'accept-encoding': 'gzip',
+    'accept-language': 'uk',
+    'content-type': 'application/json',
+    'user-agent': 'Dart/3.10 (dart:io)'
+};
+
 async function getUserAccessToken() {
-    const res = await fetch(process.env.LOGIN_URL, {
+    const res = await fetch(config.urls.login, {
         method: 'POST',
-        headers: {
-            'accept-encoding': 'gzip',
-            'accept-language': 'uk',
-            'content-type': 'application/json',
-            'user-agent': 'Dart/3.10 (dart:io)'
-        },
+        headers: PORTAL_HEADERS,
         body: JSON.stringify({
-            username: process.env.USER_NAME,
-            password: process.env.USER_PASSWORD,
-            app_key: process.env.APP_KEY
+            username: config.user.name,
+            password: config.user.password,
+            app_key: config.appKey
         })
     });
 
     if (!res.ok) throw new Error(`Login failed with status ${res.status}`);
+
     const data = await res.json();
+
+    if (!data.access_token) {
+        throw new Error('Login response does not contain access_token');
+    }
+
     return data.access_token;
 }
 
-async function getUserAccauntId(token) {
-    const res = await fetch(process.env.INFO_URL, {
+async function getUserAccountId(token) {
+    const res = await fetch(config.urls.info, {
         method: 'GET',
         headers: {
-            'accept-encoding': 'gzip',
-            'accept-language': 'uk',
-            'authorization': `Bearer ${token}`,
-            'content-type': 'application/json',
-            'user-agent': 'Dart/3.10 (dart:io)'
+            ...PORTAL_HEADERS,
+            'authorization': `Bearer ${token}`
         }
     });
 
@@ -50,10 +57,8 @@ async function getUserCredentials(forceRefresh = false) {
         return { token, accountId };
     }
 
-    if (forceRefresh);
-
     token = await getUserAccessToken();
-    accountId = await getUserAccauntId(token);
+    accountId = await getUserAccountId(token);
 
     await setCached('access_token', token);
     await setCached('account_id', String(accountId));
@@ -66,7 +71,7 @@ async function getUserSchedule(retryCount = 0) {
     const { dateStart, dateEnd } = getDates();
 
     try {
-        const response = await fetch(process.env.SCHEDULE_URL, {
+        const response = await fetch(config.urls.schedule, {
             method: 'POST',
             headers: {
                 'authorization': `Bearer ${token}`,
@@ -98,18 +103,6 @@ async function getUserSchedule(retryCount = 0) {
         console.error('[ERROR] GET Schedule:', error.message);
         throw error;
     }
-}
-
-function getDates() {
-    const now = new Date();
-    const end = new Date();
-    end.setDate(now.getDate() + 14);
-
-    const formatDate = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-    return {
-        dateStart: process.env.DATE_START || formatDate(now),
-        dateEnd: process.env.DATE_END || formatDate(end)
-    };
 }
 
 module.exports = { getUserSchedule, getUserCredentials };
