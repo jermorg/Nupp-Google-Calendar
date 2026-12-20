@@ -1,9 +1,22 @@
 node_modules
-.env.deb
 
-data/data.*
-data/data.db
+# Змінні оточення: .env.example лишається в репозиторії як шаблон
+.env
+.env.*
+!.env.example
+
+# Локальна база даних (включно з файлами WAL)
+data/*.db
+data/*.db-wal
+data/*.db-shm
 data.db
 
+# Ключі Google Service Account
 data/service-account.json
 service-account.json
+
+# Службові файли
+.DS_Store
+*.log
+.vscode/
+.idea/

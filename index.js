@@ -1,4 +1,5 @@
-require('dotenv').config();
+const config = require('./config');
+const { getDates } = require('./dates.js');
 const {
     getUserSchedule,
     getUserCredentials
@@ -22,20 +23,36 @@ const {
 } = require('./db.js')
 
 
-const INTERVAL_ENV = parseInt(process.env.INTERVAL || '60', 10);
-const INTERVAL = INTERVAL_ENV * 60 * 1000;
+function buildLessonData(userId, date, number, period, rawHash) {
+    return {
+        userId,
+        date,
+        number,
+        disciplineFullName: period.disciplineFullName,
+        disciplineShortName: period.disciplineShortName,
+        typeStr: period.typeStr,
+        type: period.type,
+        classroom: period.classroom,
+        timeStart: period.timeStart,
+        timeEnd: period.timeEnd,
+        teachersName: period.teachersName,
+        teachersNameFull: period.teachersNameFull,
+        rawHash
+    };
+}
 
 async function syncSchedule() {
     const { accountId } = await getUserCredentials();
     const userId = Number(accountId);
     const rawSchedule = await getUserSchedule();
+    const { dateStart, dateEnd } = getDates();
     
-    const existingRows = await getLessonsByUserId(userId);
+    const existingRows = getLessonsByUserId(userId);
     const existingMap = new Map(existingRows.map(r => [`${r.date}_${r.lesson_number}_${r.disciplineShortName}_${r.typeStr}`, r]));
 
     const processedKeys = new Set();
 
-    const blockHidden = process.env.BLOCK_HIDDEN_LESSONS === 'true';
+    const blockHidden = config.blockHiddenLessons;
     const changes = [];
 
     for (const day of rawSchedule) {
@@ -50,29 +67,12 @@ async function syncSchedule() {
                 const currentHash = `${period.disciplineShortName}|${period.classroom}|${period.timeStart}|${period.timeEnd}|${period.teachersName}`;
                 const existing = existingMap.get(key);
 
-                // console.log(period)
-                // process.exit();
-
-                const lessonData = {
-                    userId: userId,
-                    date: day.date,
-                    number: lesson.number,
-                    disciplineFullName: period.disciplineFullName,
-                    disciplineShortName: period.disciplineShortName,
-                    typeStr: period.typeStr,
-                    type: period.type,
-                    classroom: period.classroom,
-                    timeStart: period.timeStart,
-                    timeEnd: period.timeEnd,
-                    teachersName: period.teachersName,
-                    teachersNameFull: period.teachersNameFull,
-                    rawHash: currentHash
-                };
-
                 if (!existing) {
                     // ----------------------------------------------------
                     // 1. ДОДАНО НОВУ ПАРУ
                     // ----------------------------------------------------
+
+                    const lessonData = buildLessonData(userId, day.date, lesson.number, period, currentHash);
 
                     console.log(`[+] Додано нову пару: ${day.date} - ${period.disciplineShortName}`);
                     changes.push(`[+] <b>Додано:</b> ${day.date} [${lesson.number}]\n<b>Предмет:</b> ${period.disciplineShortName} (${period.typeStr})\n<b>Аудиторія:</b> ${period.classroom || '—'}\n<b>Викладач:</b> ${period.teachersName || '—'}`);
@@ -81,12 +81,14 @@ async function syncSchedule() {
 
                     lessonData.googleEventId = googleEvent.id;
 
-                    await insertLesson(lessonData);
+                    insertLesson(lessonData);
 
                 } else if (existing.raw_hash !== currentHash) {
                     // ----------------------------------------------------
                     // 2. ОНОВЛЕННЯ ІСНУЮЧОЇ ПАРИ
                     // ----------------------------------------------------
+
+                    const lessonData = buildLessonData(userId, day.date, lesson.number, period, currentHash);
 
                     const wasText = `${existing.disciplineShortName} (${existing.typeStr || '—'}) | ${existing.classroom || '—'} | ${existing.teachersName || '—'}`;
                     const isText = `${period.disciplineShortName} (${period.typeStr || '—'}) | ${period.classroom || '—'} | ${period.teachersName || '—'}`;
@@ -99,7 +101,7 @@ async function syncSchedule() {
 
                     lessonData.googleEventId = existing.google_event_id;
 
-                    await updateLessonByGoogleEventId(existing.google_event_id, lessonData);
+                    updateLessonByGoogleEventId(existing.google_event_id, lessonData);
 
                 }
             }
@@ -112,7 +114,7 @@ async function syncSchedule() {
     for (const [key, oldLesson] of existingMap.entries()) {
         if (!processedKeys.has(key)) {
 
-            if (oldLesson.date < process.env.DATE_START || oldLesson.date > process.env.DATE_END) continue;
+            if (oldLesson.date < dateStart || oldLesson.date > dateEnd) continue;
 
             console.log(`[-] Видалено пару: ${oldLesson.date} (Пара №${oldLesson.lesson_number} - ${oldLesson.disciplineShortName})`);
             changes.push(`[-] <b>Видалено:</b> ${oldLesson.date} [${oldLesson.lesson_number}]\n<b>Предмет:</b> ${oldLesson.disciplineShortName} (${oldLesson.typeStr})`);
@@ -121,7 +123,7 @@ async function syncSchedule() {
                 await deleteGoogleCalendarEvent(oldLesson.google_event_id);
             }
 
-            await deleteLessonById(oldLesson.id);
+            deleteLessonById(oldLesson.id);
         }
     }
 
@@ -136,6 +138,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 (async () => {
     while (true) {
+        const cycleStart = Date.now();
+
         console.log(`[${new Date().toLocaleTimeString()}] Запуск перевірки розкладу...`);
         
         try {
@@ -145,6 +149,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         }
 
         console.log(`[${new Date().toLocaleTimeString()}] Перевірка завершена. Очікування наступної перевірки...`);
-        await sleep(INTERVAL);
+
+        // Цикл починається кожні intervalMs від старту попереднього, а не «інтервал + час роботи».
+        await sleep(Math.max(0, config.intervalMs - (Date.now() - cycleStart)));
     }
 })();
