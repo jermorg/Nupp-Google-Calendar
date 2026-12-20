@@ -33,6 +33,8 @@ services:
       - ./data:/app/data
 ```
 
+> Потрібен Node.js **22.13+** (використовується вбудований модуль `node:sqlite`).
+
 ## Запуск не через docker
 ```bash
 git clone https://github.com/jermorg/nupp-google-calendar.git

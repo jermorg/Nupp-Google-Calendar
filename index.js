@@ -29,7 +29,7 @@ async function syncSchedule() {
     const rawSchedule = await getUserSchedule();
     const { dateStart, dateEnd } = getDates();
     
-    const existingRows = await getLessonsByUserId(userId);
+    const existingRows = getLessonsByUserId(userId);
     const existingMap = new Map(existingRows.map(r => [`${r.date}_${r.lesson_number}_${r.disciplineShortName}_${r.typeStr}`, r]));
 
     const processedKeys = new Set();
@@ -80,7 +80,7 @@ async function syncSchedule() {
 
                     lessonData.googleEventId = googleEvent.id;
 
-                    await insertLesson(lessonData);
+                    insertLesson(lessonData);
 
                 } else if (existing.raw_hash !== currentHash) {
                     // ----------------------------------------------------
@@ -98,7 +98,7 @@ async function syncSchedule() {
 
                     lessonData.googleEventId = existing.google_event_id;
 
-                    await updateLessonByGoogleEventId(existing.google_event_id, lessonData);
+                    updateLessonByGoogleEventId(existing.google_event_id, lessonData);
 
                 }
             }
@@ -120,7 +120,7 @@ async function syncSchedule() {
                 await deleteGoogleCalendarEvent(oldLesson.google_event_id);
             }
 
-            await deleteLessonById(oldLesson.id);
+            deleteLessonById(oldLesson.id);
         }
     }
 

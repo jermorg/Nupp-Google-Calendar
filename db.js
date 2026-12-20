@@ -1,63 +1,76 @@
-const { open } = require('sqlite');
-const sqlite3 = require('sqlite3');
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs');
 const path = require('path');
 
-let dbInstance = null;
+const DATA_DIR = path.join(__dirname, 'data');
+const DB_PATH = path.join(DATA_DIR, 'data.db');
 
-async function initDb() {
-    if (dbInstance) return dbInstance;
+let db = null;
+const statements = new Map();
 
-    dbInstance = await open({
-        filename: path.join(__dirname, 'data', 'data.db'),
-        driver: sqlite3.Database
-    });
+function getDb() {
+    if (!db) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
 
-    await dbInstance.exec('PRAGMA journal_mode = WAL;');
+        db = new DatabaseSync(DB_PATH);
 
-    await dbInstance.exec(`
-        CREATE TABLE IF NOT EXISTS lessons (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            userid INTEGER NOT NULL,
-            date TEXT NOT NULL,
-            lesson_number INTEGER NOT NULL,
-            disciplineShortName TEXT,
-            typeStr TEXT,
-            type INTEGER,
-            classroom TEXT,
-            time_start TEXT,
-            time_end TEXT,
-            teachersName TEXT,
-            teachersNameFull TEXT,
-            google_event_id TEXT,
-            raw_hash TEXT NOT NULL
-        );
+        // WAL + NORMAL: менше fsync і зносу SD-карти.
+        // cache_size = -1024 — обмежує кеш SQLite до 1 МБ.
+        db.exec(`
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA cache_size = -1024;
+            PRAGMA busy_timeout = 5000;
 
-        CREATE TABLE IF NOT EXISTS cache (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-        );
-    `);
+            CREATE TABLE IF NOT EXISTS lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                userid INTEGER NOT NULL,
+                date TEXT NOT NULL,
+                lesson_number INTEGER NOT NULL,
+                disciplineShortName TEXT,
+                typeStr TEXT,
+                type INTEGER,
+                classroom TEXT,
+                time_start TEXT,
+                time_end TEXT,
+                teachersName TEXT,
+                teachersNameFull TEXT,
+                google_event_id TEXT,
+                raw_hash TEXT NOT NULL
+            );
 
-    return dbInstance;
-}
-
-async function getDb() {
-    if (!dbInstance) {
-        return await initDb();
+            CREATE TABLE IF NOT EXISTS cache (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+        `);
     }
-    return dbInstance;
+
+    return db;
 }
 
-async function getLessonsByUserId(userId) {
-    const db = await getDb();
-    return await db.all('SELECT * FROM lessons WHERE userid = ?', [userId]);
+function prepare(sql) {
+    let stmt = statements.get(sql);
+
+    if (!stmt) {
+        stmt = getDb().prepare(sql);
+        statements.set(sql, stmt);
+    }
+
+    return stmt;
 }
 
-async function insertLesson(lessonData) {
-    const db = await getDb();
-  
-    const result = await db.run(
-        `INSERT INTO lessons (
+function initDb() {
+    return getDb();
+}
+
+function getLessonsByUserId(userId) {
+    return prepare('SELECT * FROM lessons WHERE userid = ?').all(userId);
+}
+
+function insertLesson(lessonData) {
+    return prepare(`
+        INSERT INTO lessons (
             userid,
             date,
             lesson_number,
@@ -72,32 +85,27 @@ async function insertLesson(lessonData) {
             google_event_id,
             raw_hash
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-            lessonData.userId,
-            lessonData.date,
-            lessonData.number,
-            lessonData.disciplineShortName,
-            lessonData.typeStr,
-            lessonData.type,
-            lessonData.classroom,
-            lessonData.timeStart,
-            lessonData.timeEnd,
-            lessonData.teachersName,
-            lessonData.teachersNameFull,
-            lessonData.googleEventId,
-            lessonData.rawHash
-        ]
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+        lessonData.userId,
+        lessonData.date,
+        lessonData.number,
+        lessonData.disciplineShortName,
+        lessonData.typeStr,
+        lessonData.type,
+        lessonData.classroom,
+        lessonData.timeStart,
+        lessonData.timeEnd,
+        lessonData.teachersName,
+        lessonData.teachersNameFull,
+        lessonData.googleEventId,
+        lessonData.rawHash
     );
-
-    return result;
 }
 
-async function updateLessonByGoogleEventId(googleEventId, lessonData) {
-    const db = await getDb();
-
-    return await db.run(
-        `UPDATE lessons SET 
+function updateLessonByGoogleEventId(googleEventId, lessonData) {
+    return prepare(`
+        UPDATE lessons SET
             disciplineShortName = ?,
             typeStr = ?,
             type = ?,
@@ -107,50 +115,61 @@ async function updateLessonByGoogleEventId(googleEventId, lessonData) {
             teachersName = ?,
             teachersNameFull = ?,
             raw_hash = ?
-        WHERE google_event_id = ?`,
-        [
-            lessonData.disciplineShortName,
-            lessonData.typeStr,
-            lessonData.type,
-            lessonData.classroom,
-            lessonData.timeStart,
-            lessonData.timeEnd,
-            lessonData.teachersName,
-            lessonData.teachersNameFull,
-            lessonData.rawHash,
-            googleEventId
-        ]
+        WHERE google_event_id = ?
+    `).run(
+        lessonData.disciplineShortName,
+        lessonData.typeStr,
+        lessonData.type,
+        lessonData.classroom,
+        lessonData.timeStart,
+        lessonData.timeEnd,
+        lessonData.teachersName,
+        lessonData.teachersNameFull,
+        lessonData.rawHash,
+        googleEventId
     );
 }
 
-async function deleteLessonById(id) {
-    const db = await getDb();
-    return await db.run('DELETE FROM lessons WHERE id = ?', [id]);
+function deleteLessonById(id) {
+    return prepare('DELETE FROM lessons WHERE id = ?').run(id);
 }
 
-async function getCached(key) {
-    const db = await getDb();
-    const row = await db.get('SELECT value FROM cache WHERE key = ?', [key]);
+function getCached(key) {
+    const row = prepare('SELECT value FROM cache WHERE key = ?').get(key);
     return row ? row.value : null;
 }
 
-async function setCached(key, value) {
-    const db = await getDb();
-    await db.run(
-        `INSERT INTO cache (key, value) 
+function setCached(key, value) {
+    prepare(`
+        INSERT INTO cache (key, value)
         VALUES (?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-        [key, value]
-    );
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run(key, value);
 }
 
-module.exports = { 
-    initDb, 
+function closeDb() {
+    if (!db) return;
+
+    statements.clear();
+
+    try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch {
+        // Якщо чекпойнт не вдався — все одно закриваємо з'єднання.
+    }
+
+    db.close();
+    db = null;
+}
+
+module.exports = {
+    initDb,
     getDb,
+    closeDb,
     getLessonsByUserId,
     insertLesson,
     updateLessonByGoogleEventId,
     deleteLessonById,
-    getCached, 
-    setCached 
+    getCached,
+    setCached
 };

@@ -50,8 +50,8 @@ async function getUserAccountId(token) {
 }
 
 async function getUserCredentials(forceRefresh = false) {
-    let token = await getCached('access_token');
-    let accountId = await getCached('account_id');
+    let token = getCached('access_token');
+    let accountId = getCached('account_id');
 
     if (token && accountId && !forceRefresh) {
         return { token, accountId };
@@ -60,8 +60,8 @@ async function getUserCredentials(forceRefresh = false) {
     token = await getUserAccessToken();
     accountId = await getUserAccountId(token);
 
-    await setCached('access_token', token);
-    await setCached('account_id', String(accountId));
+    setCached('access_token', token);
+    setCached('account_id', String(accountId));
 
     return { token, accountId };
 }
