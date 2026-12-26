@@ -13,7 +13,7 @@ async function createGoogleCalendarEvent(lessonData) {
         summary: `[${lessonData.number}] ${lessonData.disciplineShortName} [${lessonData.typeStr}]`,
         description: `${lessonData.disciplineFullName}\n${lessonData.teachersNameFull}`,
         location: lessonData.classroom,
-        colorId: getColorForCalendar(lessonData.typeStr),
+        colorId: getColorForCalendar(lessonData.type),
         start: { dateTime: `${lessonData.date}T${lessonData.timeStart}:00`, timeZone: config.timezone },
         end: { dateTime: `${lessonData.date}T${lessonData.timeEnd}:00`, timeZone: config.timezone }
     };
@@ -32,7 +32,7 @@ async function updateGoogleCalendarEvent(eventId, lessonData) {
         summary: `[${lessonData.number}] ${lessonData.disciplineShortName} [${lessonData.typeStr}]`,
         description: `${lessonData.disciplineFullName}\n${lessonData.teachersNameFull}`,
         location: lessonData.classroom,
-        colorId: getColorForCalendar(lessonData.typeStr),
+        colorId: getColorForCalendar(lessonData.type),
         start: { dateTime: `${lessonData.date}T${lessonData.timeStart}:00`, timeZone: config.timezone },
         end: { dateTime: `${lessonData.date}T${lessonData.timeEnd}:00`, timeZone: config.timezone }
     };
@@ -62,20 +62,32 @@ async function deleteGoogleCalendarEvent(eventId) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function getColorForCalendar(type){
-    let colorId = '1'; 
-    if (type.includes('Лб')) {
-        colorId = '7';
-    } else if (type.includes('Лк')) {
-        colorId = '5';
-    } else if (type.includes('Пз')) {
-        colorId = '2';
-    } else if (type.includes('Дод')) {
-        colorId = '8';
-    } else if (type.includes('Конс') || type.includes('Екз')) {
-        colorId = '4';
-    } else if (type.includes('Зал')) {
-        colorId = '10';
+function getColorForCalendar(type) {
+    let colorId = '1';
+
+    switch (Number(type)) {
+        case 4:  // Лб
+            colorId = '7';
+            break;
+        case 1:  // Лк
+            colorId = '5';
+            break;
+        case 2:  // Пз
+            colorId = '2';
+            break;
+        case 13: // Дод
+            colorId = '8';
+            break;
+        case 20: // КонсЕкз
+        case 5:  // Екзамен
+            colorId = '4';
+            break;
+        case 6:  // Зал
+            colorId = '10';
+            break;
+        default:
+            // Додам перевірку, якщо такого типу пари не було, щоб в консолі можна було глянути на це
+            console.warn(`[WARN] Невідомий тип пари: ${type}`);
     }
 
     return colorId;

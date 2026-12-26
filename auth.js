@@ -2,6 +2,7 @@ const config = require('./config');
 const { getDates } = require('./dates.js');
 const { setCached, getCached } = require('./db.js');
 
+// Стандартні headers для запиту на portal.nupp
 const PORTAL_HEADERS = {
     'accept-encoding': 'gzip',
     'accept-language': 'uk',
@@ -9,6 +10,7 @@ const PORTAL_HEADERS = {
     'user-agent': 'Dart/3.10 (dart:io)'
 };
 
+// Дістаємо токен користувача
 async function getUserAccessToken() {
     const res = await fetch(config.urls.login, {
         method: 'POST',
@@ -31,6 +33,7 @@ async function getUserAccessToken() {
     return data.access_token;
 }
 
+// Дістаємо чисто accaunt id (для подальших запитів)
 async function getUserAccountId(token) {
     const res = await fetch(config.urls.info, {
         method: 'GET',
@@ -49,6 +52,7 @@ async function getUserAccountId(token) {
     return selectedAccount.id;
 }
 
+// Дістаємо токен і account id, при цьому можна оновити дані, навіть якщо вони є в базі данних.
 async function getUserCredentials(forceRefresh = false) {
     let token = getCached('access_token');
     let accountId = getCached('account_id');
@@ -66,6 +70,8 @@ async function getUserCredentials(forceRefresh = false) {
     return { token, accountId };
 }
 
+// Дістаємо розклад користувача. При цьому релізовано перевірка якщо токен виявиться застарілим,
+// в функції він зможе оновитись і повторити запит
 async function getUserSchedule(retryCount = 0) {
     const { token, accountId } = await getUserCredentials();
     const { dateStart, dateEnd } = getDates();
@@ -74,10 +80,8 @@ async function getUserSchedule(retryCount = 0) {
         const response = await fetch(config.urls.schedule, {
             method: 'POST',
             headers: {
-                'authorization': `Bearer ${token}`,
-                'content-type': 'application/json',
-                'user-agent': 'Dart/3.10 (dart:io)',
-                'accept-language': 'uk'
+                ...PORTAL_HEADERS,
+                'authorization': `Bearer ${token}`
             },
             body: JSON.stringify({
                 dateStart,
