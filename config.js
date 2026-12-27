@@ -9,7 +9,6 @@ const DATA_DIR = path.join(__dirname, 'data');
 // Стандартні значення для всіх, але їх всеодно можна змінити
 const DEFAULTS = {
     INTERVAL: '60',
-    BLOCK_HIDDEN_LESSONS: 'true',
     TELEGRAM_NOTIFY: 'false',
     APP_KEY: '434fd4g45ggf4yh5u906723dsf4',
     LOGIN_URL: 'https://api.portal.nupp.edu.ua/login',
@@ -114,7 +113,6 @@ for (const name of REQUIRED) {
 
 // Задання констант з env
 const intervalMinutes = readIntervalMinutes();
-const blockHiddenLessons = readBoolean('BLOCK_HIDDEN_LESSONS');
 const telegramEnabled = readBoolean('TELEGRAM_NOTIFY');
 const dateStart = readDate('DATE_START');
 const dateEnd = readDate('DATE_END');
@@ -173,7 +171,6 @@ module.exports = {
     intervalMs: intervalMinutes * 60 * 1000,
     dateStart,
     dateEnd,
-    blockHiddenLessons,
     telegram: {
         enabled: telegramEnabled,
         botToken: telegramBotToken,

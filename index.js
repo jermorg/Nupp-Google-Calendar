@@ -53,14 +53,13 @@ async function syncSchedule() {
 
     const processedKeys = new Set();
 
-    const blockHidden = config.blockHiddenLessons;
     const changes = [];
 
     for (const day of rawSchedule) {
         for (const lesson of day.lessons) {
             for (const period of lesson.periods) {
 
-                if (blockHidden && (!period.disciplineShortName || period.disciplineShortName.includes('Приховано'))) continue;
+                if (!period.disciplineShortName || period.disciplineShortName.includes('Приховано')) continue;
 
                 const key = `${day.date}_${lesson.number}_${period.disciplineShortName}_${period.typeStr}`;
                 processedKeys.add(key);
