@@ -59,13 +59,55 @@ pm2 start index.js --name "nupp-calendar"
 ```
 Або інші альтернативи: [forever](https://www.npmjs.com/package/forever?activeTab=readme), nohup, systemd.
 
+<details>
+<summary>Запуск на Raspberry Pi через systemd timer</summary>
+
+Щоб не тримати Node.js у пам'яті між перевірками, запускайте скрипт із прапорцем `--once`: він виконує одну синхронізацію, закриває базу даних і завершується. Інтервал у цьому режимі задає таймер systemd, тому змінна `INTERVAL` не використовується.
+
+`/etc/systemd/system/nupp-calendar.service`:
+```ini
+[Unit]
+Description=NUPP Google Calendar sync
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+WorkingDirectory=/home/pi/nupp-google-calendar
+ExecStart=/usr/bin/node index.js --once
+```
+> Скоригуйте `User`, `WorkingDirectory` і шлях до `node`, якщо у вас інші. `WorkingDirectory` обов'язковий, щоб `dotenv` знайшов файл `.env`.
+
+`/etc/systemd/system/nupp-calendar.timer`:
+```ini
+[Unit]
+Description=Запуск синхронізації NUPP Google Calendar щогодини
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Увімкнення та перегляд логів:
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now nupp-calendar.timer
+journalctl -u nupp-calendar.service -f
+```
+
+</details>
+
 ## Змінні оточення
 | Змінна | Обов'язкова | Дефолтне значення | Опис |
 |---|:---:|:---:|---|
 | **`CALENDAR_ID`** | **Так** |  | Унікальний ID вашого Google Календаря (знаходиться в налаштуваннях календаря). |
 | **`USER_NAME`** | **Так** |  | Логін від порталу NUPP. |
 | **`USER_PASSWORD`** | **Так** |  | Пароль від акаунта NUPP. |
-| **`INTERVAL`** | Ні | `60` | Інтервал автоматичної перевірки розкладу у **хвилинах**. |
+| **`INTERVAL`** | Ні | `60` | Інтервал автоматичної перевірки розкладу у **хвилинах** (не використовується з `--once`). |
 | **`DATE_START`** | Ні | *Поточний день* | Початкова дата для синхронізації у форматі `YYYY-MM-DD` (наприклад, `2026-09-01`). Якщо залишити порожнім: береться поточна дата. |
 | **`DATE_END`** | Ні | *1 тиждень* | Кінцева дата синхронізації у форматі `YYYY-MM-DD` (наприклад, `2026-12-31`). Якщо порожньо: бере весь тиждень. |
 | **`BLOCK_HIDDEN_LESSONS`** | Ні | `true` | `true`: ігнорувати та не додавати до календаря пари, які позначені як приховані/скасовані. `false`: додавати всі пари без винятку. |

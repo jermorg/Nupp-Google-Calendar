@@ -19,7 +19,8 @@ const {
     getLessonsByUserId,
     insertLesson,
     updateLessonByGoogleEventId,
-    deleteLessonById
+    deleteLessonById,
+    closeDb
 } = require('./db.js')
 
 
@@ -136,17 +137,38 @@ async function syncSchedule() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function runSyncCycle() {
+    console.log(`[${new Date().toLocaleTimeString()}] Запуск перевірки розкладу...`);
+
+    try {
+        await syncSchedule();
+        return true;
+    } catch (error) {
+        console.error('[!] Помилка під час синхронізації:', error.message);
+        return false;
+    }
+}
+
 (async () => {
+    // --once: виконати одну перевірку та завершитись (для cron / systemd timer).
+    if (process.argv.includes('--once')) {
+        let success = false;
+
+        try {
+            success = await runSyncCycle();
+            console.log(`[${new Date().toLocaleTimeString()}] Перевірка завершена.`);
+        } finally {
+            closeDb();
+        }
+
+        process.exitCode = success ? 0 : 1;
+        return;
+    }
+
     while (true) {
         const cycleStart = Date.now();
 
-        console.log(`[${new Date().toLocaleTimeString()}] Запуск перевірки розкладу...`);
-        
-        try {
-            await syncSchedule();
-        } catch (error) {
-            console.error('[!] Помилка під час синхронізації:', error.message);
-        }
+        await runSyncCycle();
 
         console.log(`[${new Date().toLocaleTimeString()}] Перевірка завершена. Очікування наступної перевірки...`);
 
