@@ -6,7 +6,8 @@ const {
 } = require('./auth.js');
 
 const {
-    sendTelegramNotification
+    sendTelegramNotification,
+    escapeHtml
 } = require('./telegram.js');
 
 const {
@@ -111,7 +112,7 @@ async function syncSchedule() {
                     const lessonData = buildLessonData(userId, day.date, lesson.number, period, currentHash);
 
                     console.log(`[+] Додано нову пару: ${day.date} - ${period.disciplineShortName}`);
-                    changes.push(`[+] <b>Додано:</b> ${day.date} [${lesson.number}]\n<b>Предмет:</b> ${period.disciplineShortName} (${period.typeStr})\n<b>Аудиторія:</b> ${period.classroom || '—'}\n<b>Викладач:</b> ${period.teachersName || '—'}`);
+                    changes.push(`[+] <b>Додано:</b> ${day.date} [${lesson.number}]\n<b>Предмет:</b> ${escapeHtml(period.disciplineShortName)} (${escapeHtml(period.typeStr)})\n<b>Аудиторія:</b> ${escapeHtml(period.classroom || '—')}\n<b>Викладач:</b> ${escapeHtml(period.teachersName || '—')}`);
                     
                     const googleEvent = await createGoogleCalendarEvent(lessonData);
 
@@ -129,7 +130,7 @@ async function syncSchedule() {
                     const wasText = `${existing.disciplineShortName} (${existing.typeStr || '—'}) | ${existing.classroom || '—'} | ${existing.teachersName || '—'}`;
                     const isText = `${period.disciplineShortName} (${period.typeStr || '—'}) | ${period.classroom || '—'} | ${period.teachersName || '—'}`;
 
-                    changes.push(`<b>[*] Змінено:</b> ${day.date} [${lesson.number}]\n<b>Було:</b> ${wasText}\n<b>Стало:</b> ${isText}`);
+                    changes.push(`<b>[*] Змінено:</b> ${day.date} [${lesson.number}]\n<b>Було:</b> ${escapeHtml(wasText)}\n<b>Стало:</b> ${escapeHtml(isText)}`);
 
                     console.log(`[*] Оновлено пару: ${day.date} - ${period.disciplineShortName} (Знайдено зміни)`);
                     
@@ -153,7 +154,7 @@ async function syncSchedule() {
         if (oldLesson.date < dateStart || oldLesson.date > dateEnd) continue;
 
         console.log(`[-] Видалено пару: ${oldLesson.date} (Пара №${oldLesson.lesson_number} - ${oldLesson.disciplineShortName})`);
-        changes.push(`[-] <b>Видалено:</b> ${oldLesson.date} [${oldLesson.lesson_number}]\n<b>Предмет:</b> ${oldLesson.disciplineShortName} (${oldLesson.typeStr})`);
+        changes.push(`[-] <b>Видалено:</b> ${oldLesson.date} [${oldLesson.lesson_number}]\n<b>Предмет:</b> ${escapeHtml(oldLesson.disciplineShortName)} (${escapeHtml(oldLesson.typeStr)})`);
 
         if (oldLesson.google_event_id) {
             await deleteGoogleCalendarEvent(oldLesson.google_event_id);

@@ -1,5 +1,12 @@
 const config = require('./config');
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
 async function sendTelegramNotification(text) {
     if (!config.telegram.enabled) return;
 
@@ -59,5 +66,6 @@ function splitByBlocks(text, limit = 4000) {
 }
 
 module.exports = {
-    sendTelegramNotification
+    sendTelegramNotification,
+    escapeHtml
 }
