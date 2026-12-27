@@ -15,6 +15,7 @@ async function getUserAccessToken() {
     const res = await fetch(config.urls.login, {
         method: 'POST',
         headers: PORTAL_HEADERS,
+        signal: AbortSignal.timeout(config.requestTimeoutMs),
         body: JSON.stringify({
             username: config.user.name,
             password: config.user.password,
@@ -40,7 +41,8 @@ async function getUserAccountId(token) {
         headers: {
             ...PORTAL_HEADERS,
             'authorization': `Bearer ${token}`
-        }
+        },
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
     });
 
     if (!res.ok) throw new Error(`Get info failed with status ${res.status}`);
@@ -83,6 +85,7 @@ async function getUserSchedule(retryCount = 0) {
                 ...PORTAL_HEADERS,
                 'authorization': `Bearer ${token}`
             },
+            signal: AbortSignal.timeout(config.requestTimeoutMs),
             body: JSON.stringify({
                 dateStart,
                 dateEnd,

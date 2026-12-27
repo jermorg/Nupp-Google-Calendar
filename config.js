@@ -9,6 +9,7 @@ const DATA_DIR = path.join(__dirname, 'data');
 // Стандартні значення для всіх, але їх всеодно можна змінити
 const DEFAULTS = {
     INTERVAL: '60',
+    REQUEST_TIMEOUT: '15',
     TELEGRAM_NOTIFY: 'false',
     APP_KEY: '434fd4g45ggf4yh5u906723dsf4',
     LOGIN_URL: 'https://api.portal.nupp.edu.ua/login',
@@ -54,6 +55,19 @@ function readIntervalMinutes() {
     if (!Number.isInteger(value) || value <= 0) {
         errors.push(`INTERVAL: очікується ціле число хвилин > 0, отримано "${raw}"`);
         return 60;
+    }
+
+    return value;
+}
+
+// Читання додатного цілого числа із env
+function readPositiveInteger(name) {
+    const raw = read(name);
+    const value = Number(raw);
+
+    if (!Number.isInteger(value) || value <= 0) {
+        errors.push(`${name}: очікується ціле число > 0, отримано "${raw}"`);
+        return Number(DEFAULTS[name]);
     }
 
     return value;
@@ -113,6 +127,7 @@ for (const name of REQUIRED) {
 
 // Задання констант з env
 const intervalMinutes = readIntervalMinutes();
+const requestTimeoutMs = readPositiveInteger('REQUEST_TIMEOUT') * 1000;
 const telegramEnabled = readBoolean('TELEGRAM_NOTIFY');
 const dateStart = readDate('DATE_START');
 const dateEnd = readDate('DATE_END');
@@ -169,6 +184,7 @@ module.exports = {
     keyFile,
     intervalMinutes,
     intervalMs: intervalMinutes * 60 * 1000,
+    requestTimeoutMs,
     dateStart,
     dateEnd,
     telegram: {
