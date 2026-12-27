@@ -6,6 +6,11 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3';
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
 
+const MAX_RETRIES = 4;
+const BASE_RETRY_DELAY_MS = 1000;
+const MAX_RETRY_DELAY_MS = 30000;
+const RETRYABLE_403_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
+
 let cachedToken = null;
 let cachedTokenExpiresAt = 0;
 let serviceAccount = null;
@@ -96,36 +101,91 @@ async function getAccessToken() {
     return cachedToken;
 }
 
-async function calendarRequest(method, eventPath, body, retryOnUnauthorized = true) {
+function parseRetryAfter(headerValue) {
+    if (!headerValue) return null;
+
+    const seconds = Number(headerValue);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+
+    const date = Date.parse(headerValue);
+    if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+
+    return null;
+}
+
+function getRetryDelay(attempt, retryAfterHeader) {
+    const retryAfterMs = parseRetryAfter(retryAfterHeader);
+    if (retryAfterMs !== null) return Math.min(retryAfterMs, MAX_RETRY_DELAY_MS);
+
+    const exponential = BASE_RETRY_DELAY_MS * (2 ** (attempt - 1));
+    const jitter = Math.floor(Math.random() * 250);
+
+    return Math.min(MAX_RETRY_DELAY_MS, exponential) + jitter;
+}
+
+function isRetryableResponse(status, parsedBody) {
+    if (status === 429) return true;
+    if (status >= 500 && status < 600) return true;
+
+    if (status === 403) {
+        const errors = parsedBody?.error?.errors;
+        return Array.isArray(errors) && errors.some((item) => RETRYABLE_403_REASONS.has(item.reason));
+    }
+
+    return false;
+}
+
+async function calendarRequest(method, eventPath, body, retryOnUnauthorized = true, attempt = 1) {
     const token = await getAccessToken();
     const url = `${CALENDAR_API_URL}/calendars/${encodeURIComponent(config.calendarId)}/events${eventPath}`;
 
-    const response = await fetch(url, {
-        method,
-        headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(config.requestTimeoutMs)
-    });
+    let response;
+    try {
+        response = await fetch(url, {
+            method,
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+            signal: AbortSignal.timeout(config.requestTimeoutMs)
+        });
+    } catch (error) {
+        if (attempt <= MAX_RETRIES) {
+            const delay = getRetryDelay(attempt);
+            console.warn(`[WARN] Помилка запиту до Google Calendar (${error.message}), повтор через ${delay} мс...`);
+            await sleep(delay);
+            return calendarRequest(method, eventPath, body, retryOnUnauthorized, attempt + 1);
+        }
+
+        throw error;
+    }
 
     if (response.status === 401 && retryOnUnauthorized) {
+        await response.text().catch(() => {});
         cachedToken = null;
         cachedTokenExpiresAt = 0;
-        return calendarRequest(method, eventPath, body, false);
+        return calendarRequest(method, eventPath, body, false, attempt);
     }
 
     if (!response.ok) {
         const errorText = await response.text();
-        let message = errorText;
+        let parsedBody = null;
 
         try {
-            const parsed = JSON.parse(errorText);
-            if (parsed.error && parsed.error.message) message = parsed.error.message;
+            parsedBody = JSON.parse(errorText);
         } catch {
             // Залишаємо сирий текст помилки.
+        }
+
+        const message = parsedBody?.error?.message || errorText;
+
+        if (isRetryableResponse(response.status, parsedBody) && attempt <= MAX_RETRIES) {
+            const delay = getRetryDelay(attempt, response.headers.get('retry-after'));
+            console.warn(`[WARN] Google Calendar API (${response.status}), повторна спроба ${attempt}/${MAX_RETRIES} через ${delay} мс...`);
+            await sleep(delay);
+            return calendarRequest(method, eventPath, body, retryOnUnauthorized, attempt + 1);
         }
 
         const error = new Error(`Google Calendar API (${response.status}): ${message}`);
@@ -151,29 +211,20 @@ function buildEventResource(lessonData) {
 }
 
 async function createGoogleCalendarEvent(lessonData) {
-    const data = await calendarRequest('POST', '', buildEventResource(lessonData));
-
-    await sleep(1000);
-
-    return data;
+    return calendarRequest('POST', '', buildEventResource(lessonData));
 }
 
 async function updateGoogleCalendarEvent(eventId, lessonData) {
-    const data = await calendarRequest(
+    return calendarRequest(
         'PATCH',
         `/${encodeURIComponent(eventId)}`,
         buildEventResource(lessonData)
     );
-
-    await sleep(1000);
-
-    return data;
 }
 
 async function deleteGoogleCalendarEvent(eventId) {
     try {
         await calendarRequest('DELETE', `/${encodeURIComponent(eventId)}`);
-        await sleep(1000);
     } catch (error) {
         if (error.status === 404 || error.status === 410) return;
         console.error(`[ERROR] Delete event [${eventId}]:`, error.message);
