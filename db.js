@@ -52,7 +52,8 @@ function getDb() {
             db.exec('ALTER TABLE lessons ADD COLUMN schedule_id INTEGER');
         }
 
-        db.exec('CREATE INDEX IF NOT EXISTS idx_lessons_userid_schedule_id ON lessons (userid, schedule_id)');
+        db.exec('DROP INDEX IF EXISTS idx_lessons_userid_schedule_id');
+        db.exec('CREATE INDEX IF NOT EXISTS idx_lessons_userid_schedule_date_number ON lessons (userid, schedule_id, date, lesson_number)');
     }
 
     return db;
@@ -117,6 +118,9 @@ function insertLesson(lessonData) {
 function updateLessonByGoogleEventId(googleEventId, lessonData) {
     return prepare(`
         UPDATE lessons SET
+            schedule_id = ?,
+            date = ?,
+            lesson_number = ?,
             disciplineShortName = ?,
             typeStr = ?,
             type = ?,
@@ -128,6 +132,9 @@ function updateLessonByGoogleEventId(googleEventId, lessonData) {
             raw_hash = ?
         WHERE google_event_id = ?
     `).run(
+        lessonData.scheduleId,
+        lessonData.date,
+        lessonData.number,
         lessonData.disciplineShortName,
         lessonData.typeStr,
         lessonData.type,

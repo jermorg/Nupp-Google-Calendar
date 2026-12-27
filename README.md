@@ -28,6 +28,8 @@ services:
     image: jermorg/nupp-google-calendar:latest
     container_name: nupp-google-calendar
     restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
     environment:
       - CALENDAR_ID=google_calendar_id
       - USER_NAME=portal_login
