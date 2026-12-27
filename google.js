@@ -160,7 +160,7 @@ async function createGoogleCalendarEvent(lessonData) {
 
 async function updateGoogleCalendarEvent(eventId, lessonData) {
     const data = await calendarRequest(
-        'PUT',
+        'PATCH',
         `/${encodeURIComponent(eventId)}`,
         buildEventResource(lessonData)
     );
