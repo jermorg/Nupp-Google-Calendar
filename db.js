@@ -25,6 +25,7 @@ function getDb() {
             CREATE TABLE IF NOT EXISTS lessons (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 userid INTEGER NOT NULL,
+                schedule_id INTEGER,
                 date TEXT NOT NULL,
                 lesson_number INTEGER NOT NULL,
                 disciplineShortName TEXT,
@@ -44,6 +45,14 @@ function getDb() {
                 value TEXT NOT NULL
             );
         `);
+
+        // Міграція для БД, створених до появи schedule_id.
+        const columns = db.prepare('PRAGMA table_info(lessons)').all();
+        if (!columns.some((column) => column.name === 'schedule_id')) {
+            db.exec('ALTER TABLE lessons ADD COLUMN schedule_id INTEGER');
+        }
+
+        db.exec('CREATE INDEX IF NOT EXISTS idx_lessons_userid_schedule_id ON lessons (userid, schedule_id)');
     }
 
     return db;
@@ -72,6 +81,7 @@ function insertLesson(lessonData) {
     return prepare(`
         INSERT INTO lessons (
             userid,
+            schedule_id,
             date,
             lesson_number,
             disciplineShortName,
@@ -85,9 +95,10 @@ function insertLesson(lessonData) {
             google_event_id,
             raw_hash
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
         lessonData.userId,
+        lessonData.scheduleId,
         lessonData.date,
         lessonData.number,
         lessonData.disciplineShortName,
@@ -130,6 +141,10 @@ function updateLessonByGoogleEventId(googleEventId, lessonData) {
     );
 }
 
+function updateLessonScheduleId(id, scheduleId) {
+    return prepare('UPDATE lessons SET schedule_id = ? WHERE id = ?').run(scheduleId, id);
+}
+
 function deleteLessonById(id) {
     return prepare('DELETE FROM lessons WHERE id = ?').run(id);
 }
@@ -169,6 +184,7 @@ module.exports = {
     getLessonsByUserId,
     insertLesson,
     updateLessonByGoogleEventId,
+    updateLessonScheduleId,
     deleteLessonById,
     getCached,
     setCached

@@ -19,6 +19,7 @@ const {
     getLessonsByUserId,
     insertLesson,
     updateLessonByGoogleEventId,
+    updateLessonScheduleId,
     deleteLessonById,
     closeDb
 } = require('./db.js')
@@ -27,6 +28,7 @@ const {
 function buildLessonData(userId, date, number, period, rawHash) {
     return {
         userId,
+        scheduleId: Number(period.r1),
         date,
         number,
         disciplineFullName: period.disciplineFullName,
@@ -42,6 +44,10 @@ function buildLessonData(userId, date, number, period, rawHash) {
     };
 }
 
+function getLegacyKey(date, lessonNumber, item) {
+    return `${date}_${lessonNumber}_${item.disciplineShortName}_${item.typeStr}`;
+}
+
 async function syncSchedule() {
     const { accountId } = await getUserCredentials();
     const userId = Number(accountId);
@@ -49,9 +55,22 @@ async function syncSchedule() {
     const { dateStart, dateEnd } = getDates();
     
     const existingRows = getLessonsByUserId(userId);
-    const existingMap = new Map(existingRows.map(r => [`${r.date}_${r.lesson_number}_${r.disciplineShortName}_${r.typeStr}`, r]));
+    const existingByScheduleId = new Map();
+    const existingByLegacyKey = new Map();
 
-    const processedKeys = new Set();
+    for (const row of existingRows) {
+        if (row.schedule_id !== null && row.schedule_id !== undefined) {
+            existingByScheduleId.set(row.schedule_id, row);
+        } else {
+            const legacyKey = getLegacyKey(row.date, row.lesson_number, row);
+            const rows = existingByLegacyKey.get(legacyKey);
+
+            if (rows) rows.push(row);
+            else existingByLegacyKey.set(legacyKey, [row]);
+        }
+    }
+
+    const processedIds = new Set();
 
     const changes = [];
 
@@ -59,13 +78,30 @@ async function syncSchedule() {
         for (const lesson of day.lessons) {
             for (const period of lesson.periods) {
 
-                if (!period.disciplineShortName || period.disciplineShortName.includes('Приховано')) continue;
+                // r1 === 0 або disciplineId === 0 — прихований слот.
+                if (!period.r1 || !period.disciplineId) continue;
 
-                const key = `${day.date}_${lesson.number}_${period.disciplineShortName}_${period.typeStr}`;
-                processedKeys.add(key);
+                const scheduleId = Number(period.r1);
+                const legacyKey = getLegacyKey(day.date, lesson.number, period);
+
+                let existing = existingByScheduleId.get(scheduleId) || null;
+
+                if (existing) {
+                    processedIds.add(existing.id);
+                } else {
+                    // Fallback для записів, створених до появи schedule_id.
+                    const legacyRows = existingByLegacyKey.get(legacyKey) || [];
+                    existing = legacyRows.find((row) => !processedIds.has(row.id)) || null;
+
+                    if (existing) {
+                        processedIds.add(existing.id);
+                        updateLessonScheduleId(existing.id, scheduleId);
+                        existing.schedule_id = scheduleId;
+                        existingByScheduleId.set(scheduleId, existing);
+                    }
+                }
 
                 const currentHash = `${period.disciplineShortName}|${period.classroom}|${period.timeStart}|${period.timeEnd}|${period.teachersName}`;
-                const existing = existingMap.get(key);
 
                 if (!existing) {
                     // ----------------------------------------------------
@@ -111,20 +147,19 @@ async function syncSchedule() {
     // ----------------------------------------------------
     // 3. ПАРУ ВИДАЛЕНО З РОЗКЛАДУ
     // ----------------------------------------------------
-    for (const [key, oldLesson] of existingMap.entries()) {
-        if (!processedKeys.has(key)) {
+    for (const oldLesson of existingRows) {
+        if (processedIds.has(oldLesson.id)) continue;
 
-            if (oldLesson.date < dateStart || oldLesson.date > dateEnd) continue;
+        if (oldLesson.date < dateStart || oldLesson.date > dateEnd) continue;
 
-            console.log(`[-] Видалено пару: ${oldLesson.date} (Пара №${oldLesson.lesson_number} - ${oldLesson.disciplineShortName})`);
-            changes.push(`[-] <b>Видалено:</b> ${oldLesson.date} [${oldLesson.lesson_number}]\n<b>Предмет:</b> ${oldLesson.disciplineShortName} (${oldLesson.typeStr})`);
+        console.log(`[-] Видалено пару: ${oldLesson.date} (Пара №${oldLesson.lesson_number} - ${oldLesson.disciplineShortName})`);
+        changes.push(`[-] <b>Видалено:</b> ${oldLesson.date} [${oldLesson.lesson_number}]\n<b>Предмет:</b> ${oldLesson.disciplineShortName} (${oldLesson.typeStr})`);
 
-            if (oldLesson.google_event_id) {
-                await deleteGoogleCalendarEvent(oldLesson.google_event_id);
-            }
-
-            deleteLessonById(oldLesson.id);
+        if (oldLesson.google_event_id) {
+            await deleteGoogleCalendarEvent(oldLesson.google_event_id);
         }
+
+        deleteLessonById(oldLesson.id);
     }
 
     if (changes.length > 0) {
